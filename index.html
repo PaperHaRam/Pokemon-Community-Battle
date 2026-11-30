@@ -830,7 +830,7 @@ input,select,.btn{background:#0e1b2d;color:var(--text);border:1px solid var(--li
   filter:none !important;
 }
 </style>
-</head>
+<script type="text/javascript" nonce="2e92767667684c6b8bc22b64119" src="//local.adguard.org?ts=1796033526455&amp;type=content-script&amp;dmn=chatgpt.com&amp;url=https%3A%2F%2Fchatgpt.com%2Fbackend-api%2Festuary%2Fcontent%3Fid%3Dfile_000000004ea88211ad4bd0e8645e7c6f%26fn%3Dindex.html%26cd%3Dattachment%26ts%3D498901%26p%3Dfs%26cid%3D1%26sig%3D7e02bd209661be650c34d46384d2e42cd4788413b75c448faa8581a532a27599%26v%3D0&amp;app=msedge.exe&amp;css=2&amp;js=1&amp;rel=1&amp;rji=1&amp;sbe=1&amp;stealth=1&amp;st-dnt"></script><script type="text/javascript" nonce="2e92767667684c6b8bc22b64119" src="//local.adguard.org?ts=1796033526455&amp;name=AdGuard%20Extra&amp;name=AdGuard%20Popup%20Blocker&amp;type=user-script"></script></head>
 <body>
 <div class="shell">
   <header class="topbar">
@@ -974,8 +974,12 @@ const qs=s=>document.querySelector(s);
 const qsa=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
 const norm=s=>String(s??"").trim().toLowerCase();
-const toID=s=>String(s??"").normalize("NFKD").toLowerCase().replace(/[♀]/g,"f").replace(/[♂]/g,"m").replace(/[^a-z0-9]+/g,"");
-const num=(v,d=0)=>{const n=Number(v);return Number.isFinite(n)?n:d};
+const rawID=s=>String(s??"").normalize("NFKD").toLowerCase().replace(/[♀]/g,"f").replace(/[♂]/g,"m").replace(/[^a-z0-9]+/g,"");
+const koreanKey=s=>String(s??"").normalize("NFC").replace(/\s+/g,"").toLowerCase();
+const koReverse=new Map();
+const toID=s=>koReverse.get(koreanKey(s))||rawID(s);
+function registerNames(map){for(const [id,name] of Object.entries(map))if(name)koReverse.set(koreanKey(name),rawID(id));}
+const num=(v,d=0)=>{if(v==null||String(v).trim()==="")return d;const n=Number(v);return Number.isFinite(n)?n:d};
 const bool=v=>[true,1,"1","true","yes","y","on","예","네"].includes(typeof v==="string"?v.trim().toLowerCase():v);
 const list=v=>String(v??"").split(/[\/,|]/).map(x=>x.trim()).filter(Boolean);
 function toast(msg,kind=""){const t=qs("#toast");t.textContent=msg;t.className=`toast ${kind}`;clearTimeout(toast._t);toast._t=setTimeout(()=>t.classList.add("hidden"),4200)}
@@ -996,12 +1000,21 @@ async function loadDex(){
       fetchJson(`${CONFIG.showdownData}/moves.json`),
       fetchJson(`${CONFIG.showdownData}/learnsets.json`)
     ]);
-    dexStore.pokedex=pokedex;dexStore.moves=moves;dexStore.learnsets=learnsets;dexStore.ready=true;dexStore.error=null;
+    dexStore.pokedex=pokedex;dexStore.moves=moves;dexStore.learnsets=learnsets;
+    if(!moves.bubble)moves.bubble={num:145,name:"Bubble",type:"Water",category:"Special",basePower:40,accuracy:100,pp:30,priority:0,target:"normal",flags:{protect:1,mirror:1},secondary:{chance:10,boosts:{spe:-1}},isNonstandard:"Past"};
+    for(const id of ["froakie","frogadier","greninja"]){if(!learnsets[id])learnsets[id]={learnset:{}};if(!learnsets[id].learnset)learnsets[id].learnset={};const l=learnsets[id].learnset;l.bubble=[...new Set([...(l.bubble||[]),"6L5","7L5"])];}
+    await loadKoreanIndex();dexStore.ready=true;dexStore.error=null;
     qs("#dexBadge").textContent=`도감: Showdown · ${CONFIG.legalityMode==="anygen"?"전국도감":"제"+CONFIG.generation+"세대"}`;
     return true;
   }catch(e){
     dexStore.ready=false;dexStore.error=e;qs("#dexBadge").textContent="도감: 연결 오류";console.error(e);return false;
   }
+}
+async function loadKoreanIndex(){
+  registerNames(ITEM_KO_FALLBACK);registerNames(ABILITY_KO_FALLBACK);registerNames({bubble:"거품",watergun:"물대포",doubleslap:"연속뺨치기",thunderbolt:"10만볼트",flamethrower:"화염방사",shadowball:"섀도볼",tackle:"몸통박치기",protect:"방어",swordsdance:"칼춤",seismictoss:"지구던지기",nightshade:"나이트헤드",gyroball:"자이로볼",electroball:"일렉트릭볼",tripleaxel:"트리플악셀",triplekick:"트리플킥"});
+  // PokeAPI CSV에는 삭제 기술도 포함된다. 실패해도 기본 매핑으로 계속 실행한다.
+  const root="https://raw.githubusercontent.com/PokeAPI/pokeapi/master/data/v2/csv/";
+  await Promise.all([["move","move_id",moveKoMap],["ability","ability_id",abilityKoMap],["item","item_id",itemKoMap]].map(async ([kind,key,map])=>{try{const get=async f=>{const res=await fetch(root+f,{signal:AbortSignal.timeout(8000)});if(!res.ok)throw Error(res.status);return res.text()};const [ids,names]=await Promise.all([get(kind+"s.csv"),get(kind+"_names.csv")]);const byNum={};for(const line of ids.split(/\r?\n/).slice(1)){const [n,id]=line.split(",");if(id)byNum[n]=rawID(id)}for(const line of names.split(/\r?\n/).slice(1)){const match=line.match(/^(\d+),3,(.*)$/);if(match&&byNum[match[1]])map[byNum[match[1]]]=match[2].replace(/^"|"$/g,"");}registerNames(map);}catch(e){console.warn("한국어 인덱스",kind,e)}}));
 }
 function dexSpecies(id){return dexStore.pokedex?.[toID(id)]||null}
 function dexMove(id){return dexStore.moves?.[toID(id)]||null}
@@ -1091,7 +1104,7 @@ function mapSecondary(s){if(!s)return null;return{chance:num(s.chance,100),statu
 function showdownMoveData(moveId,displayOverride=""){
   const id=toID(moveId),m=dexMove(id);if(!m)return null;
   return{
-    id,num:num(m.num,0),englishName:m.name||id,name:displayOverride||moveKoMap[id]||m.name||id,type:norm(m.type)||"normal",category:norm(m.category)||"status",power:num(m.basePower,0),
+    id,zData:m.zMove||null,maxData:m.maxMove||null,fixedDamage:m.damage??null,ohko:m.ohko||false,multiaccuracy:!!m.multiaccuracy,idNum:num(m.num,0),num:num(m.num,0),englishName:m.name||id,name:displayOverride||moveKoMap[id]||m.name||id,type:norm(m.type)||"normal",category:norm(m.category)||"status",power:num(m.basePower,0),
     accuracy:m.accuracy===true?999:num(m.accuracy,100),maxPp:num(m.pp,1),priority:num(m.priority,0),flags:{...(m.flags||{})},
     status:SHOWDOWN_STATUS[m.status]||null,boosts:mapBoosts(m.boosts),selfBoosts:mapBoosts(m.self?.boosts),secondary:mapSecondary(m.secondary),
     secondaries:(m.secondaries||[]).map(mapSecondary).filter(Boolean),heal:Array.isArray(m.heal)?m.heal:null,recoil:Array.isArray(m.recoil)?m.recoil:null,
@@ -1245,6 +1258,7 @@ function buildPokemonData(r){
   const spriteId=rowVal(r,"showdown_id","sprite_id")||spriteIdFromDexId(dexId,sp);
   const allowedAbilities=Object.values(sp.abilities||{});let ability=rowVal(r,"ability","특성")||allowedAbilities[0]||"";
   if(ability&&!allowedAbilities.some(a=>toID(a)===toID(ability))){warnings.push(`특성 '${displayAbilityName(ability)}'은 ${speciesKo}의 일반 특성이 아니므로 '${displayAbilityName(allowedAbilities[0]||"없음")}'으로 교체됨.`);ability=allowedAbilities[0]||ability}
+  ability=allowedAbilities.find(a=>toID(a)===toID(ability))||ability;
   const moveIds=[1,2,3,4].map(i=>rowVal(r,`move${i}`,`기술${i}`)).filter(Boolean);
   const moves=[];
   for(const raw of moveIds){
@@ -1262,7 +1276,7 @@ function buildPokemonData(r){
   const ivs={hp:statField(r,"iv","hp","hp"),attack:statField(r,"iv","attack","atk"),defense:statField(r,"iv","defense","def"),specialAttack:statField(r,"iv","special_attack","spa"),specialDefense:statField(r,"iv","special_defense","spd"),speed:statField(r,"iv","speed","spe")};
   const evs={hp:statField(r,"ev","hp","hp"),attack:statField(r,"ev","attack","atk"),defense:statField(r,"ev","defense","def"),specialAttack:statField(r,"ev","special_attack","spa"),specialDefense:statField(r,"ev","special_defense","spd"),speed:statField(r,"ev","speed","spe")};
   if(Object.values(evs).some(v=>v>252)||Object.values(evs).reduce((a,b)=>a+b,0)>510)warnings.push(`${speciesKo}: EV가 일반 한도(개별 252 / 합계 510)를 넘습니다.`);
-  const item=rowVal(r,"item","도구")||null;
+  const rawItem=rowVal(r,"item","도구");const item=rawItem?toID(rawItem)||rawItem:null;
   const teraType=norm(rowVal(r,"tera_type","tera","테라타입"))||norm(sp.types?.[0])||"normal";if(!TYPE_KO[teraType])errors.push(`${speciesKo}: 알 수 없는 테라타입 '${teraType}'`);
   const megaData=autoMegaData(dexId,item,rowVal(r,"mega_showdown_id"),rowVal(r,"mega_variant","메가분기"));
   if(megaData?.ambiguous)errors.push(`${speciesKo}: 메가진화 형태가 여러 개입니다. mega_variant 또는 mega_showdown_id로 사용할 메가폼을 지정하세요.`);
@@ -1301,7 +1315,7 @@ function deepMove(m){const x=JSON.parse(JSON.stringify(m||{}));x.pp=num(x.pp,num
 function clampStage(s){return Math.max(-6,Math.min(6,s))}
 function statStageMul(s){s=clampStage(s);return s>=0?(2+s)/2:2/(2-s)}
 function accStageMul(s){s=clampStage(s);return s>=0?(3+s)/3:3/(3-s)}
-function zPower(p){if(p<=55)return 100;if(p<=65)return 120;if(p<=75)return 140;if(p<=85)return 160;if(p<=95)return 175;if(p===100)return 180;if(p===110)return 185;if(p<=125)return 190;if(p===130)return 195;return 200}
+function zPower(p){if(p<=55)return 100;if(p<=65)return 120;if(p<=75)return 140;if(p<=85)return 160;if(p<=95)return 175;if(p<=105)return 180;if(p<=115)return 185;if(p<=125)return 190;if(p===130)return 195;return 200}
 function maxPower(p,t){const r=t==="fighting"||t==="poison";if(r){if(p<=40)return 70;if(p<=50)return 75;if(p<=60)return 80;if(p<=70)return 85;if(p<=100)return 90;if(p<=140)return 95;return 100}if(p<=40)return 90;if(p<=50)return 100;if(p<=60)return 110;if(p<=70)return 120;if(p<=100)return 130;if(p<=140)return 140;return 150}
 function typeMultiplier(type,target){if(type==="typeless")return 1;if(type==="stellar")return target.isTerastallized?2:1;return target.types.reduce((n,t)=>n*(TYPE_CHART[type]?.[t]??1),1)}
 
@@ -1326,7 +1340,7 @@ function dexBaseId(p){const sp=dexSpecies(p?.dexId||p?.showdownId);return toID(s
 function isSpeciesBase(p,...ids){return ids.map(toID).includes(dexBaseId(p))}
 function isChoiceItem(p){return CHOICE_ITEMS.has(heldItemId(p))}
 function isNfePokemon(p){return !!dexSpecies(p?.dexId||p?.showdownId)?.nfe}
-function randomHits(m,user=null){if(typeof m.multihit==="number")return m.multihit;if(Array.isArray(m.multihit)){const[a,b]=m.multihit;if(a===2&&b===5){if(heldItemId(user)==="loadeddice")return Math.random()<.5?4:5;const r=Math.random();return r<.35?2:r<.70?3:r<.85?4:5}return a+Math.floor(Math.random()*(b-a+1))}return 1}
+function randomHits(m,user=null){if(typeof m.multihit==="number")return m.multihit;if(Array.isArray(m.multihit)){const[a,b]=m.multihit;if(a===2&&b===5){if(toID(user?.ability)==="skilllink")return 5;if(heldItemId(user)==="loadeddice")return Math.random()<.5?4:5;const r=Math.random();return r<.35?2:r<.70?3:r<.85?4:5}return a+Math.floor(Math.random()*(b-a+1))}return 1}
 function heldStatMultiplier(p,stat){
   const it=heldItemId(p),base=dexBaseId(p);let x=1;
   if(it==="choiceband"&&stat==="attack")x*=1.5;if(it==="choicespecs"&&stat==="specialAttack")x*=1.5;if(it==="choicescarf"&&stat==="speed")x*=1.5;
@@ -1353,7 +1367,16 @@ function itemDef(id){return ITEM_DEFS[toID(id)]||null}
 
 const Z_CRYSTAL_BY_TYPE={normal:"normaliumz",fire:"firiumz",water:"wateriumz",electric:"electriumz",grass:"grassiumz",ice:"iciumz",fighting:"fightiniumz",poison:"poisoniumz",ground:"groundiumz",flying:"flyiniumz",psychic:"psychiumz",bug:"buginiumz",rock:"rockiumz",ghost:"ghostiumz",dragon:"dragoniumz",dark:"darkiniumz",steel:"steeliumz",fairy:"fairiumz"};
 const MECHANIC_KO={mega:"메가진화",z:"Z기술",dynamax:"다이맥스",gmax:"거다이맥스",tera:"테라스탈"};
-function zCrystalMatches(p,move){if(!p||!move||move.category==="status")return false;return canonicalItem(p.item)===Z_CRYSTAL_BY_TYPE[move.type]}
+function zCrystalMatches(p,move){if(!p||!move)return false;return !!signatureZ(p,move)||canonicalItem(p.item)===Z_CRYSTAL_BY_TYPE[move.type]}
+const Z_NAMES={normal:"울트라대시어택",fire:"다이내믹풀플레임",water:"슈퍼아쿠아토네이도",electric:"스파킹기가볼트",grass:"블룸샤인엑스트라",ice:"레이징지오프리즈",fighting:"전력무쌍격렬권",poison:"애시드포이즌딜리트",ground:"라이징랜드오버",flying:"파이널다이브클래시",psychic:"맥시멈사이브레이커",bug:"절대포식회전참",rock:"월즈엔드폴",ghost:"무한암야에의유인",dragon:"얼티메이트드래곤번",dark:"블랙홀이클립스",steel:"초월나선연격",fairy:"러블리스타임팩트"};
+const MAX_NAMES={normal:"다이어택",fire:"다이번",water:"다이스트림",electric:"다이썬더",grass:"다이그래스",ice:"다이아이스",fighting:"다이너클",poison:"다이애시드",ground:"다이어스",flying:"다이제트",psychic:"다이사이코",bug:"다이웜",rock:"다이록",ghost:"다이할로우",dragon:"다이드라군",dark:"다이아크",steel:"다이스틸",fairy:"다이페어리"};
+const SIGNATURE_Z={pikaniumz:["pikachu","volttackle","필살피카슛",210],aloraichiumz:["raichualola","thunderbolt","라이트닝서프라이드",175],snorliumz:["snorlax","gigaimpact","진심의공격",210],mewniumz:["mew","psychic","오리진즈슈퍼노바",185],decidiumz:["decidueye","spiritshackle","섀도애로우즈스트라이크",180],inciniumz:["incineroar","darkestlariat","하이퍼다크크러셔",180],primariumz:["primarina","sparklingaria","바다의심포니",195],marshadiumz:["marshadow","spectralthief","칠성탈혼퇴",195],kommoniumz:["kommoo","clangingscales","브레이징소울비트",185],mimikiumz:["mimikyu","playrough","투닥투닥프렌드타임",190],lycaniumz:["lycanroc","stoneedge","레이디얼에지스톰",190],solganiumz:["solgaleo","sunsteelstrike","선샤인스매셔",200],lunaliumz:["lunala","moongeistbeam","문라이트블래스터",200],ultranecroziumz:["necrozmaultra","photongeyser","하늘을태우는멸망의빛",200],eeviumz:["eevee","lastresort","나인이볼부스트",0]};
+function signatureZ(p,m){const z=SIGNATURE_Z[heldItemId(p)];return z&&[toID(p.dexId),toID(p.showdownId),dexBaseId(p)].includes(z[0])&&m.id===z[1]?z:null}
+function cleanSpecial(m,name,power,flag){return{id:m.id,name,type:m.type,category:m.category,power,accuracy:999,priority:0,target:"normal",flags:{protect:1},[flag]:true,pp:m.pp,maxPp:m.maxPp,shortDesc:"변환 기술: 원본 부가 효과 없음"};}
+function convertZ(p,m){const sig=signatureZ(p,m);if(sig&&sig[3]===0)return{...cleanSpecial(m,sig[2],0,"isZMove"),category:"status",target:"self",selfBoosts:{attack:2,defense:2,specialAttack:2,specialDefense:2,speed:2}};if(m.category==="status")return{...m,name:"Z-"+m.name,isZMove:true,zStatus:true};return{...cleanSpecial(m,sig?.[2]||Z_NAMES[m.type]||"Z기술",sig?.[3]||m.zData?.basePower||zPower(m.power),"isZMove"),signatureEffect:sig?heldItemId(p):null};}
+const MAX_SELF={fighting:"attack",poison:"specialAttack",ground:"specialDefense",flying:"speed",steel:"defense"},MAX_FOE={normal:"speed",bug:"specialAttack",ghost:"defense",dragon:"attack",dark:"specialDefense"};
+const GMAX={charizard:["fire","거다이옥염","wildfire"],venusaur:["grass","거다이편달","vinelash"],blastoise:["water","거다이포격","cannonade"],pikachu:["electric","거다이만뢰","paralysis"],butterfree:["bug","거다이고혹","befuddle"],snorlax:["normal","거다이재생","replenish"],lapras:["ice","거다이선율","veil"],gengar:["ghost","거다이환영","trap"],machamp:["fighting","거다이회심","crit"],meowth:["normal","거다이금화","confuse"],corviknight:["flying","거다이풍격","clear"],drednaw:["water","거다이암진","rocks"],coalossal:["rock","거다이분석","volcalith"],alcremie:["fairy","거다이단원","heal"],hatterene:["fairy","거다이천벌","confuse"],grimmsnarl:["dark","거다이수마","drowsy"],toxtricity:["electric","거다이감전","befuddle"],cinderace:["fire","거다이화염구","ignore"],rillaboom:["grass","거다이난타","ignore"],inteleon:["water","거다이저격","ignore"]};
+function convertMax(p,m,gmax=p.isGigantamaxed){if(m.category==="status")return{...cleanSpecial(m,"다이월",0,"isMaxMove"),priority:4,maxGuard:true,target:"self"};const g=gmax?GMAX[dexBaseId(p)]:null;const special=g?.[0]===m.type;const x=cleanSpecial(m,special?g[1]:MAX_NAMES[m.type]||"다이기술",special&&g[2]==="ignore"?160:m.maxData?.basePower||maxPower(m.power,m.type),"isMaxMove");if(special){x.gmaxEffect=g[2];return x}x.weather=({fire:"sun",water:"rain",rock:"sand",ice:"snow"})[m.type]||null;x.terrain=({electric:"electric",grass:"grassy",psychic:"psychic",fairy:"misty"})[m.type]||null;if(MAX_SELF[m.type])x.selfBoosts={[MAX_SELF[m.type]]:1};if(MAX_FOE[m.type])x.boosts={[MAX_FOE[m.type]]:-1};return x}
 function hasMegaRequirement(p){if(!p?.megaData)return false;if(p.megaData.stone)return canonicalItem(p.item)===canonicalItem(p.megaData.stone);if(p.megaData.requiredMove)return firebaseArray(p.moves).some(m=>m.id===p.megaData.requiredMove);return false}
 function mechanicFamily(k){return k==="gmax"?"dynamax":k}
 function mechanicLockLabel(k){return({mega:"메가진화",z:"Z기술",dynamax:"다이맥스/거다이맥스",tera:"테라스탈"})[k]||k}
@@ -1365,7 +1388,7 @@ function mechanicExclusionReason(k,p){
 function mechanicReason(k,t,p,move=null){
   const exclusive=mechanicExclusionReason(k,p);if(exclusive)return exclusive;
   if(k==="mega"){if(t.megaUsed)return"이미 이번 배틀에서 메가진화를 사용했습니다.";if(!t.gear?.keyStone)return"트레이너에게 키스톤이 없습니다.";if(!p.megaData)return"이 포켓몬은 메가진화할 수 없습니다.";if(!hasMegaRequirement(p))return p.megaData.stone?`${displayItemName(p.megaData.stone)}을(를) 지니고 있어야 합니다.`:(p.megaData.requiredMove?`메가진화에 필요한 기술(${displayMoveName(p.megaData.requiredMove)||p.megaData.requiredMove})을 배우고 있어야 합니다.`:"필요한 메가진화 조건을 만족하지 못했습니다.");if(p.isDynamaxed||p.isTerastallized)return"현재 다른 기믹이 적용 중입니다.";return""}
-  if(k==="z"){if(t.zUsed)return"이미 이번 배틀에서 Z기술을 사용했습니다.";if(!t.gear?.zRing)return"트레이너에게 Z링이 없습니다.";if(!move)return"먼저 기술을 선택하세요.";if(move.category==="status")return"현재 엔진은 공격 기술의 Z기술만 지원합니다.";const need=Z_CRYSTAL_BY_TYPE[move.type];if(!need)return"이 기술 타입에 대응하는 Z크리스탈을 찾을 수 없습니다.";if(canonicalItem(p.item)!==need)return`${displayItemName(need)}을(를) 지니고 있어야 합니다.`;if(p.isMega||p.isDynamaxed||p.isTerastallized)return"현재 다른 기믹이 적용 중입니다.";return""}
+  if(k==="z"){if(t.zUsed)return"이미 이번 배틀에서 Z기술을 사용했습니다.";if(!t.gear?.zRing)return"트레이너에게 Z링이 없습니다.";if(!move)return"먼저 기술을 선택하세요.";if(!zCrystalMatches(p,move))return"기술과 Z크리스탈 또는 전용 포켓몬 조건이 일치하지 않습니다.";if(p.isMega||p.isDynamaxed||p.isTerastallized)return"현재 다른 기믹이 적용 중입니다.";return""}
   if(k==="dynamax"){if(t.dynamaxUsed)return"이미 이번 배틀에서 다이맥스를 사용했습니다.";if(!t.gear?.dynamaxBand)return"트레이너에게 다이맥스밴드가 없습니다.";if(p.cannotDynamax)return"이 포켓몬은 다이맥스할 수 없습니다.";if(p.isMega||p.isDynamaxed||p.isTerastallized)return"현재 다른 기믹이 적용 중입니다.";return""}
   if(k==="gmax"){if(t.dynamaxUsed)return"이미 이번 배틀에서 다이맥스 계열을 사용했습니다.";if(!t.gear?.dynamaxBand)return"트레이너에게 다이맥스밴드가 없습니다.";if(!p.gmaxShowdownId)return"이 포켓몬은 거다이맥스할 수 없습니다.";if(p.isMega||p.isDynamaxed||p.isTerastallized)return"현재 다른 기믹이 적용 중입니다.";return""}
   if(k==="tera"){if(t.terastalUsed)return"이미 이번 배틀에서 테라스탈을 사용했습니다.";if(!t.gear?.teraOrb)return"트레이너에게 테라스탈오브가 없습니다.";if(p.isMega||p.isDynamaxed)return"현재 다른 기믹이 적용 중입니다.";return""}
@@ -1455,7 +1478,7 @@ class Battle{
   }
   survivalDamage(target,raw){
     let dmg=Math.max(0,Math.floor(raw));if(dmg<target.currentHp)return dmg;const it=heldItemId(target);
-    if(it==="focussash"&&target.currentHp===target.stats.hp&&target.currentHp>1){const old=this.consumeHeldItem(target);this.log(`${target.nickname}은(는) ${displayItemName(old)}로 버텼다!`);return target.currentHp-1}
+    if(toID(target.ability)==="sturdy"&&target.currentHp===target.stats.hp&&target.currentHp>1)return target.currentHp-1;if(it==="focussash"&&target.currentHp===target.stats.hp&&target.currentHp>1){const old=this.consumeHeldItem(target);this.log(`${target.nickname}은(는) ${displayItemName(old)}로 버텼다!`);return target.currentHp-1}
     if(it==="focusband"&&target.currentHp>1&&Math.random()<.1){this.log(`${target.nickname}은(는) ${displayItemName(target.item)}로 버텼다!`);return target.currentHp-1}
     return dmg
   }
@@ -1567,9 +1590,19 @@ class Battle{
   getStab(p,type){const orig=p.originalTypesBeforeTera??p.originalTypes;if(!p.isTerastallized)return orig.includes(type)?1.5:1;if(p.teraType==="stellar")return orig.includes(type)?2:1;if(type===p.teraType&&orig.includes(type))return 2;if(type===p.teraType||orig.includes(type))return 1.5;return 1}
   weatherMod(type,user=null,target=null){if(heldItemId(user)==="utilityumbrella"||heldItemId(target)==="utilityumbrella")return 1;if(this.weather==="rain"){if(type==="water")return 1.5;if(type==="fire")return .5}if(this.weather==="sun"){if(type==="fire")return 1.5;if(type==="water")return .5}return 1}
   terrainMod(user,target,move){let x=1;if(move.type==="electric"&&this.terrain==="electric"&&this.grounded(user))x*=1.3;if(move.type==="grass"&&this.terrain==="grassy"&&this.grounded(user))x*=1.3;if(move.type==="psychic"&&this.terrain==="psychic"&&this.grounded(user))x*=1.3;if(move.type==="dragon"&&this.terrain==="misty"&&this.grounded(target))x*=.5;if(this.terrain==="grassy"&&["earthquake","bulldoze","magnitude"].includes(move.id))x*=.5;return x}
-  abilityMod(p,m){let x=1;const a=toID(p.ability);if(a==="toughclaws"&&m.flags?.contact)x*=1.3;if(a==="megalauncher"&&m.flags?.pulse)x*=1.5;const low=p.currentHp<=Math.floor(p.stats.hp/3);if(low&&((a==="blaze"&&m.type==="fire")||(a==="torrent"&&m.type==="water")||(a==="overgrow"&&m.type==="grass")||(a==="swarm"&&m.type==="bug")))x*=1.5;return x}
-  accuracyPass(user,target,m){if(m.accuracy>=999)return true;let acc=m.accuracy*accStageMul(user.statStages.accuracy||0)/accStageMul(target.statStages.evasion||0);const ui=heldItemId(user),ti=heldItemId(target);if(ui==="widelens")acc*=1.1;if(ui==="zoomlens"&&this.effectiveStat(user,"speed")<this.effectiveStat(target,"speed"))acc*=1.2;if(user.micleReady){acc*=1.2;user.micleReady=false}if(ti==="brightpowder"||ti==="laxincense")acc*=.9;if(toID(user.ability)==="compoundeyes")acc*=1.3;if(this.weather==="rain"&&["thunder","hurricane"].includes(m.id))return true;if(this.weather==="sun"&&["thunder","hurricane"].includes(m.id))acc=50;return Math.random()*100<Math.min(100,acc)}
+  abilityMod(p,m){let x=1;const a=toID(p.ability);if(a==="flashfire"&&p.flashFire&&m.type==="fire")x*=1.5;if(a==="toughclaws"&&m.flags?.contact)x*=1.3;if(a==="megalauncher"&&m.flags?.pulse)x*=1.5;const low=p.currentHp<=Math.floor(p.stats.hp/3);if(low&&((a==="blaze"&&m.type==="fire")||(a==="torrent"&&m.type==="water")||(a==="overgrow"&&m.type==="grass")||(a==="swarm"&&m.type==="bug")))x*=1.5;return x}
+  accuracyPass(user,target,m){if(m.ohko)return user.level>=target.level&&!target.isDynamaxed&&toID(target.ability)!=="sturdy"&&Math.random()*100<30+user.level-target.level;if(m.accuracy>=999||toID(user.ability)==="noguard"||toID(target.ability)==="noguard")return true;if(this.weather==="snow"&&m.id==="blizzard")return true;let acc=m.accuracy*accStageMul(user.statStages.accuracy||0)/accStageMul(target.statStages.evasion||0);const ui=heldItemId(user),ti=heldItemId(target);if(ui==="widelens")acc*=1.1;if(ui==="zoomlens"&&this.effectiveStat(user,"speed")<this.effectiveStat(target,"speed"))acc*=1.2;if(user.micleReady){acc*=1.2;user.micleReady=false}if(ti==="brightpowder"||ti==="laxincense")acc*=.9;if(toID(user.ability)==="compoundeyes")acc*=1.3;if(this.weather==="rain"&&["thunder","hurricane"].includes(m.id))return true;if(this.weather==="sun"&&["thunder","hurricane"].includes(m.id))acc=50;return Math.random()*100<Math.min(100,acc)}
+  moveImmune(user,target,m,status=false){const a=toID(target.ability),ignore=["moldbreaker","teravolt","turboblaze"].includes(toID(user.ability))||m.gmaxEffect==="ignore";let blocked=false,heal=false,boost=null;
+    if(!ignore){if(m.type==="water"&&["waterabsorb","dryskin"].includes(a)||m.type==="electric"&&a==="voltabsorb"){blocked=true;heal=true}if(m.type==="water"&&a==="stormdrain"||m.type==="electric"&&a==="lightningrod"){blocked=true;boost={specialAttack:1}}if(m.type==="electric"&&a==="motordrive"){blocked=true;boost={speed:1}}if(m.type==="grass"&&a==="sapsipper"){blocked=true;boost={attack:1}}if(m.type==="fire"&&a==="flashfire"){blocked=true;target.flashFire=true}if(m.type==="ground"&&a==="levitate"&&heldItemId(target)!=="ironball")blocked=true;if(m.flags?.sound&&a==="soundproof"||m.flags?.bullet&&a==="bulletproof"||m.flags?.powder&&a==="overcoat")blocked=true;if(!status&&a==="wonderguard"&&typeMultiplier(m.type,target)<=1)blocked=true;}
+    if(m.type==="ground"&&heldItemId(target)==="airballoon")blocked=true;if(!status&&typeMultiplier(m.type,target)===0&&!(["ringtarget","ironball"].includes(heldItemId(target))&&(heldItemId(target)==="ringtarget"||m.type==="ground")))blocked=true;if(status&&m.id==="thunderwave"&&typeMultiplier(m.type,target)===0)blocked=true;if(m.flags?.powder&&(target.types.includes("grass")||heldItemId(target)==="safetygoggles"))blocked=true;
+    if(blocked){this.log(`${target.nickname}에게는 효과가 없다!`);if(heal)this.healFromHeldItem(target,Math.floor(target.stats.hp/4),displayAbilityName(target.ability));if(boost)this.applyBoosts(target,boost,target);}return blocked;
+  }
+  applyGmaxEffect(u,t,m){switch(m.gmaxEffect){case "paralysis":this.applyStatus(t,"paralysis",m);break;case "befuddle":this.applyStatus(t,["poison","paralysis","sleep"][Math.floor(Math.random()*3)],m);break;case "heal":this.healFromHeldItem(u,Math.floor(u.stats.hp/6),m.name);break;case "crit":u.critBoost=num(u.critBoost)+1;break;case "wildfire":case "vinelash":case "cannonade":case "volcalith":t.gmaxResidual={type:m.type,turns:4};break;default:this.log(`${m.name}의 고유 효과는 아직 지원되지 않습니다.`);}}
   damage(user,target,move){
+    const fixed=move.isZMove||move.isMaxMove?null:move.fixedDamage??({seismictoss:"level",nightshade:"level",dragonrage:40,sonicboom:20,superfang:"half",naturesmadness:"half",ruination:"half"})[move.id];
+    if(fixed!=null||move.ohko){const eff=typeMultiplier(move.type,target);return{dmg:move.ohko?target.currentHp:fixed==="level"?user.level:fixed==="half"?Math.max(1,Math.floor(target.currentHp/2)):num(fixed),eff,crit:false};}
+    if(!move.isZMove&&!move.isMaxMove){const us=this.effectiveStat(user,"speed"),ts=this.effectiveStat(target,"speed"),ratio=us/ts;const power=({gyroball:Math.min(150,Math.floor(25*ts/us)+1),electroball:ratio>=4?150:ratio>=3?120:ratio>=2?80:ratio>=1?60:40,eruption:Math.max(1,Math.floor(150*user.currentHp/user.stats.hp)),waterspout:Math.max(1,Math.floor(150*user.currentHp/user.stats.hp)),flail:Math.max(20,200-Math.floor(180*user.currentHp/user.stats.hp)),facade:user.status?140:70,hex:target.status?130:65,brine:target.currentHp<=target.stats.hp/2?130:65})[move.id];if(power!=null)move={...move,power};}
+
     const A=this.effectiveStat(user,move.category==="physical"?"attack":"specialAttack"),D=this.effectiveStat(target,move.category==="physical"?"defense":"specialDefense");let atk=A;if(move.category==="physical"&&user.status==="burn"&&toID(user.ability)!=="guts")atk=Math.max(1,Math.floor(atk*.5));
     let dmg=Math.floor(Math.floor((Math.floor(2*user.level/5)+2)*move.power*atk/D)/50)+2;const crit=Math.random()<critChanceFor(user);if(crit)dmg=Math.floor(dmg*1.5);dmg=Math.floor(dmg*this.weatherMod(move.type,user,target));dmg=Math.floor(dmg*this.terrainMod(user,target,move));dmg=Math.floor(dmg*this.getStab(user,move.type));let eff=typeMultiplier(move.type,target);const targetHeld=heldItemId(target);if(move.type==="ground"&&targetHeld==="airballoon")eff=0;else if(eff===0&&(targetHeld==="ringtarget"||(move.type==="ground"&&targetHeld==="ironball")))eff=typeMultiplierNoImmunity(move.type,target);dmg=Math.floor(dmg*eff);dmg=Math.floor(dmg*this.abilityMod(user,move));dmg=Math.floor(dmg*this.itemDamageModifier(user,target,move,eff));dmg=Math.floor(dmg*this.resistBerryModifier(target,move,eff));dmg=Math.floor(dmg*((85+Math.floor(Math.random()*16))/100));if(eff>0&&move.power>0)dmg=Math.max(1,dmg);else if(eff===0)dmg=0;return{dmg,eff,crit};
   }
@@ -1590,13 +1623,13 @@ class Battle{
     if(CHOICE_ITEMS.has(it)&&!p.choiceLockedMove)p.choiceLockedMove=base.id;
     if(p.lastMoveUsed===base.id)p.metronomeCount=Math.min(5,num(p.metronomeCount,0)+1);else{p.lastMoveUsed=base.id;p.metronomeCount=0}
     let itemPriority=0;if(it==="quickclaw"&&Math.random()<.2)itemPriority=1;if(it==="custapberry"&&p.currentHp<=p.stats.hp/4){itemPriority=1;const old=this.consumeHeldItem(p);this.log(`${p.nickname}의 ${displayItemName(old)}이(가) 발동했다!`)}if(it==="laggingtail"||it==="fullincense")itemPriority=-1;
-    if(p.isDynamaxed){base.pp--;if(base.category==="status")return{id:`maxguard${base.id}`,name:"다이월",type:"normal",category:"status",power:0,accuracy:999,priority:4,maxGuard:true,flags:{},itemPriority};return{...base,name:`다이${base.name}`,power:maxPower(base.power,base.type),accuracy:999,priority:0,isMaxMove:true,weather:({fire:"sun",water:"rain",rock:"sand",ice:"snow"})[base.type]||null,terrain:({electric:"electric",grass:"grassy",psychic:"psychic",fairy:"misty"})[base.type]||null,itemPriority}}
-    if(t.pending==="z"){t.pending=null;if(!t.zUsed&&t.gear?.zRing&&zCrystalMatches(p,base)){t.zUsed=true;p.mechanicLock="z";base.pp--;return{...base,name:`Z기술 · ${base.name}`,power:zPower(base.power),accuracy:999,priority:0,isZMove:true,itemPriority}}this.log(`${t.name}: 선택한 기술은 Z기술 조건을 만족하지 않는다.`)}
+    if(p.isDynamaxed)return{...convertMax(p,base),itemPriority,consumeMoveIndex:index};
+    if(t.pending==="z"){t.pending=null;if(!t.zUsed&&t.gear?.zRing&&zCrystalMatches(p,base))return{...convertZ(p,base),itemPriority,consumeMoveIndex:index};this.log(`${t.name}: Z기술 조건 불충족`)}
     base.pp--;if(base.pp===0&&heldItemId(p)==="leppaberry"){const old=this.consumeHeldItem(p);base.pp=Math.min(base.maxPp,10);this.log(`${p.nickname}의 ${displayItemName(old)}으로 ${base.name}의 PP가 회복됐다!`)}let m={...base,itemPriority};const hi=heldItemId(p);if(m.id==="judgment"&&Object.entries(TYPE_BOOST_ITEMS).some(([k])=>k===hi)&&hi.endsWith("plate"))m.type=TYPE_BOOST_ITEMS[hi];if(m.id==="multiattack"&&MEMORY_TYPES[hi])m.type=MEMORY_TYPES[hi];if(m.id==="technoblast"&&DRIVE_TYPES[hi])m.type=DRIVE_TYPES[hi];if(m.id==="terablast"&&p.isTerastallized){m={...m,type:p.teraType,category:this.effectiveStat(p,"attack")>this.effectiveStat(p,"specialAttack")?"physical":"special"};if(p.teraType==="stellar"){m.power=100;m.selfBoosts={attack:-1,specialAttack:-1}}}return m;
   }
   getOrder(a,b){if(a.priority!==b.priority)return a.priority>b.priority?["A","B"]:["B","A"];if(num(a.itemPriority)!==num(b.itemPriority))return num(a.itemPriority)>num(b.itemPriority)?["A","B"]:["B","A"];const sa=this.effectiveStat(this.trainerA.active,"speed"),sb=this.effectiveStat(this.trainerB.active,"speed");if(sa!==sb)return sa>sb?["A","B"]:["B","A"];return Math.random()<.5?["A","B"]:["B","A"]}
   applyMoveField(user,m){if(m.weather)this.setWeather(m.weather,this.weatherDuration(user,m.weather),m.name);if(m.terrain)this.setTerrain(m.terrain,this.terrainDuration(user),m.name)}
-  applySecondary(user,target,s,m){if(!s||Math.random()*100>=num(s.chance,100))return;if(heldItemId(target)==="covertcloak")return;if(s.status)this.applyStatus(target,s.status,m);if(s.volatileStatus==="flinch")target.flinched=true;this.applyBoosts(target,s.boosts,user);this.applyBoosts(user,s.selfBoosts,user)}
+  applySecondary(user,target,s,m){if(!s||Math.random()*100>=num(s.chance,100))return;if(heldItemId(target)==="covertcloak"||toID(target.ability)==="shielddust")return;if(s.status)this.applyStatus(target,s.status,m);if(s.volatileStatus==="flinch")target.flinched=true;this.applyBoosts(target,s.boosts,user);this.applyBoosts(user,s.selfBoosts,user)}
   forceRandomSwitch(targetTrainer,meta={}){const opts=targetTrainer.party.map((p,i)=>({p,i})).filter(x=>x.i!==targetTrainer.activeIndex&&!x.p.isFainted());if(!opts.length)return false;const pick=opts[Math.floor(Math.random()*opts.length)];this.switch(targetTrainer.id,pick.i,true,{forcedByMove:true,...meta});return true}
   handleSelfSwitch(t,user,m){
     if(!m?.selfSwitch||!user||user.isFainted()||t.active!==user)return false;const opts=t.party.map((p,i)=>({p,i})).filter(x=>x.i!==t.activeIndex&&!x.p.isFainted());if(!opts.length)return false;
@@ -1604,25 +1637,33 @@ class Battle{
     const ok=this.switch(t.id,idx,true,{forcedByMove:true,selfSwitch:true,sourceSide:t.id,moveId:m.id,moveName:m.name});if(ok&&baton)t.active.statStages={...baton};return ok
   }
   executeMove(t,o,m){
-    const u=t.active,target=o.active;if(m.failed)return;if(!this.canAct(u))return;this.log(`${u.nickname}의 ${m.name}!`,m.isZMove?"zmove":m.isMaxMove?"dyna":"move");this.emitVisual("move",{sourceSide:t.id,targetSide:o.id,text:`${u.nickname}의 ${m.name}!`,moveName:m.name,userName:u.nickname});
+    const u=t.active,target=o.active;if(m.failed)return;if(!this.canAct(u))return;if(m.consumeMoveIndex!=null){const base=u.moves[m.consumeMoveIndex];if(!base||base.pp<=0)return;base.pp--;if(m.isZMove){t.zUsed=true;u.mechanicLock="z";}}if(m.zStatus){const z=m.zData||{};this.applyBoosts(u,mapBoosts(z.boost),u);if(z.effect==="clearnegativeboost")for(const k in u.statStages)u.statStages[k]=Math.max(0,u.statStages[k]);if(z.effect==="crit2")u.critBoost=2;if(z.effect==="heal")this.healFromHeldItem(u,u.stats.hp,"Z파워");}this.log(`${u.nickname}의 ${m.name}!`,m.isZMove?"zmove":m.isMaxMove?"dyna":"move");this.emitVisual("move",{sourceSide:t.id,targetSide:o.id,text:`${u.nickname}의 ${m.name}!`,moveName:m.name,userName:u.nickname});
     if(m.protect||m.maxGuard){const ok=this.protectSuccess(u);if(ok){u.protected=!m.maxGuard;u.maxGuarded=!!m.maxGuard;u.protectChain++;this.log(`${u.nickname}은(는) 몸을 지켰다!`)}else{u.protectChain=0;this.log("그러나 실패했다!")}return}u.protectChain=0;
-    if(this.terrain==="psychic"&&this.grounded(target)&&m.priority>0){this.log("사이코필드가 우선도 기술을 막았다!");return}
+    if(this.terrain==="psychic"&&this.grounded(target)&&m.priority>0&&m.target!=="self"){this.log("사이코필드가 우선도 기술을 막았다!");return}
     const toxicAuto=m.id==="toxic"&&u.types.includes("poison");if(!toxicAuto&&!this.accuracyPass(u,target,m)){this.log("그러나 빗나갔다!");if(heldItemId(u)==="blunderpolicy"){const old=this.consumeHeldItem(u);this.applyBoosts(u,{speed:2},u);this.log(`${u.nickname}의 ${displayItemName(old)}이(가) 발동했다!`)}return}
-    this.applyMoveField(u,m);
     if(m.category==="status"){
+      const hostile=["normal","adjacentFoe","any","randomNormal"].includes(m.target);if(hostile&&(target.protected||target.maxGuarded)){this.log("상대가 공격을 막았다!");return}if(hostile&&this.moveImmune(u,target,m,true))return;this.applyMoveField(u,m);
       if(m.id==="transform"){if(!this.transformPokemon(u,target,"move"))this.log("그러나 변신에 실패했다!");return}
       if(m.heal){const hpBefore=u.currentHp,h=u.heal(Math.floor(u.stats.hp*m.heal[0]/m.heal[1]));this.log(`${u.nickname}의 HP가 ${h} 회복됐다!`);if(h)this.emitHealVisual(t.id,u,hpBefore,h,"move")}
       if(m.status)this.applyStatus(target,m.status,m);this.applyBoosts(m.target==="self"?u:target,m.boosts,m.target==="self"?u:u);this.applyBoosts(u,m.selfBoosts,u);if(m.forceSwitch)this.forceRandomSwitch(o,{sourceSide:t.id,moveId:m.id,moveName:m.name});if(m.selfSwitch)this.handleSelfSwitch(t,u,m);return;
     }
     if(target.maxGuarded){this.log(`${target.nickname}은(는) 다이월로 완전히 막았다!`);return}
     let protectMult=1;if(target.protected){if(m.isZMove||m.isMaxMove){protectMult=.25;this.log("방어를 뚫고 일부 피해를 입혔다!")}else{this.log(`${target.nickname}은(는) 공격을 막았다!`);return}}
-    const hpBefore=target.currentHp;const hits=randomHits(m,u);let total=0,last=null;for(let i=0;i<hits&&!target.isFainted();i++){last=this.damage(u,target,m);const raw=this.survivalDamage(target,Math.floor(last.dmg*protectMult));total+=target.takeDamage(raw)}
-    if(total>0){this.emitVisual("hit",{sourceSide:t.id,targetSide:o.id,moveId:m.id,moveName:m.name,targetName:target.nickname,damage:total,hits,hpBefore,hpAfter:target.currentHp,maxHp:target.stats.hp});this.breakIllusion(target,true)}
-    if(last?.crit)this.log("급소에 맞았다!");if(last?.eff===0)this.log("효과가 없는 것 같다…");else if(last?.eff>=2)this.log("효과가 굉장했다!");else if(last?.eff<1)this.log("효과가 별로인 듯하다…");this.log(`${target.nickname}에게 ${total}의 피해!${hits>1?` (${hits}회)` :""}`);
+    if(this.moveImmune(u,target,m,false))return;
+    const hits=randomHits(m,u);let total=0,last=null,actual=0;
+    for(let i=0;i<hits&&!target.isFainted()&&!u.isFainted();i++){
+      if(i>0&&(m.multiaccuracy||["tripleaxel","triplekick","populationbomb"].includes(m.id))&&!(toID(u.ability)==="skilllink"||heldItemId(u)==="loadeddice")&&!this.accuracyPass(u,target,m))break;
+      const hpBefore=target.currentHp,hitMove=!m.isZMove&&!m.isMaxMove&&["tripleaxel","triplekick"].includes(m.id)?{...m,power:m.power*(i+1)}:m;
+      last=this.damage(u,target,hitMove);if(last.eff===0)break;const raw=this.survivalDamage(target,Math.max(1,Math.floor(last.dmg*protectMult)));const d=target.takeDamage(raw);total+=d;actual++;
+      this.emitVisual("hit",{sourceSide:t.id,targetSide:o.id,moveId:m.id,moveName:m.name,targetName:target.nickname,damage:d,hits:1,hitIndex:actual,hpBefore,hpAfter:target.currentHp,maxHp:target.stats.hp});this.breakIllusion(target,true);if(last.crit)this.log("급소에 맞았다!");
+      if(!target.isFainted()){const effects=m.secondaries?.length?m.secondaries:[m.secondary];for(const effect of effects)this.applySecondary(u,target,effect,m);this.tryAutoHeldItem(target);}
+    }
+    if(!actual)return;if(last?.eff>=2)this.log("효과가 굉장했다!");else if(last?.eff<1)this.log("효과가 별로인 듯하다…");this.log(`${target.nickname}에게 ${total}의 피해!`);if(m.multihit)this.log(`${actual}번 맞았다!`);
+    this.applyMoveField(u,m);if(m.gmaxEffect)this.applyGmaxEffect(u,target,m);if(m.signatureEffect==="mewniumz")this.setTerrain("psychic",5,m.name);if(m.signatureEffect==="kommoniumz")this.applyBoosts(u,{attack:1,defense:1,specialAttack:1,specialDefense:1,speed:1},u);
     if(m.drain&&total>0){const hpBefore=u.currentHp,root=heldItemId(u)==="bigroot"?1.3:1,h=u.heal(Math.floor(total*m.drain[0]/m.drain[1]*root));if(h){this.log(`${u.nickname}이(가) ${h} 회복했다!`);this.emitHealVisual(t.id,u,hpBefore,h,"drain")}}
     if(m.recoil&&total>0&&!u.isFainted()){const d=u.takeDamage(Math.max(1,Math.floor(total*m.recoil[0]/m.recoil[1])));this.log(`${u.nickname}은(는) 반동으로 ${d}의 피해!`);if(u.isFainted())this.log(`${u.nickname}은(는) 쓰러졌다!`,"faint",{targetSide:t.id})}
     if(m.struggle&&!u.isFainted()){const d=u.takeDamage(Math.max(1,Math.floor(u.stats.hp/4)));this.log(`${u.nickname}은(는) 반동으로 ${d}의 피해!`);if(u.isFainted())this.log(`${u.nickname}은(는) 쓰러졌다!`,"faint",{targetSide:t.id})}
-    if(!target.isFainted()){if(m.status)this.applyStatus(target,m.status,m);this.applyBoosts(target,m.boosts,u);this.applySecondary(u,target,m.secondary,m);for(const s of m.secondaries||[])this.applySecondary(u,target,s,m)}
+    if(!target.isFainted()){if(m.status)this.applyStatus(target,m.status,m);this.applyBoosts(target,m.boosts,u);}
     this.applyBoosts(u,m.selfBoosts,u);if(total>0)this.afterDamagingHit(u,target,m,total,last);if(m.forceSwitch&&!target.isFainted())this.forceRandomSwitch(o,{sourceSide:t.id,moveId:m.id,moveName:m.name});
     if(target.isFainted())this.log(`${target.nickname}은(는) 쓰러졌다!`,"faint",{targetSide:o.id});if(u.isFainted())this.log(`${u.nickname}은(는) 쓰러졌다!`,"faint",{targetSide:t.id});if(m.selfSwitch&&!u.isFainted()&&total>0)this.handleSelfSwitch(t,u,m);
   }
@@ -1644,6 +1685,7 @@ class Battle{
     for(const t of[this.trainerA,this.trainerB]){
       const p=t.active;if(p.isFainted())continue;let residual=0,label=null;if(p.status==="burn"){residual=Math.max(1,Math.floor(p.stats.hp/16));label="화상"}else if(p.status==="poison"){residual=Math.max(1,Math.floor(p.stats.hp/8));label="독"}else if(p.status==="toxic"){residual=Math.max(1,Math.floor(p.stats.hp*p.toxicCounter/16));p.toxicCounter=Math.min(15,p.toxicCounter+1);label="맹독"}if(residual){const d=p.takeDamage(residual);this.log(`${p.nickname}은(는) ${label}으로 ${d}의 피해를 입었다!`)}
       if(!p.isFainted()&&this.weather==="sand"&&!p.types.some(x=>["rock","ground","steel"].includes(x))&&!["magicguard","overcoat"].includes(toID(p.ability))&&heldItemId(p)!=="safetygoggles"){const d=p.takeDamage(Math.max(1,Math.floor(p.stats.hp/16)));this.log(`${p.nickname}은(는) 모래바람으로 ${d}의 피해를 입었다!`)}
+      if(!p.isFainted()&&p.gmaxResidual?.turns>0){if(!p.types.includes(p.gmaxResidual.type)){const d=p.takeDamage(Math.max(1,Math.floor(p.stats.hp/6)));this.log(`${p.nickname}은(는) 거다이맥스의 지속 효과로 ${d}의 피해를 입었다!`);}if(--p.gmaxResidual.turns<=0)p.gmaxResidual=null;}
       if(!p.isFainted()&&this.terrain==="grassy"&&this.grounded(p)){const hpBefore=p.currentHp,h=p.heal(Math.max(1,Math.floor(p.stats.hp/16)));if(h){this.log(`${p.nickname}은(는) 그래스필드로 ${h} 회복했다!`);this.emitHealVisual(t.id,p,hpBefore,h,"terrain")}}
       if(!p.isFainted()){const it=heldItemId(p);if(it==="leftovers")this.healFromHeldItem(p,Math.max(1,Math.floor(p.stats.hp/16)),displayItemName(p.item));else if(it==="blacksludge"){if(p.types.includes("poison"))this.healFromHeldItem(p,Math.max(1,Math.floor(p.stats.hp/16)),displayItemName(p.item));else{const d=p.takeDamage(Math.max(1,Math.floor(p.stats.hp/8)));this.log(`${p.nickname}은(는) 검은진흙으로 ${d}의 피해를 입었다!`)}}else if(it==="stickybarb"){const d=p.takeDamage(Math.max(1,Math.floor(p.stats.hp/8)));this.log(`${p.nickname}은(는) 끈적끈적바늘로 ${d}의 피해를 입었다!`)}else if(it==="flameorb"&&!p.status)this.applyStatus(p,"burn");else if(it==="toxicorb"&&!p.status)this.applyStatus(p,"toxic")}
       if(!p.isFainted())this.tryAutoHeldItem(p);if(!p.isFainted()&&p.isDynamaxed){p.dynamaxTurnsLeft--;if(p.dynamaxTurnsLeft<=0)this.endDynamax(p)}if(p.isFainted())this.log(`${p.nickname}은(는) 쓰러졌다!`,"faint",{targetSide:t.id})
@@ -1841,7 +1883,7 @@ function renderMovePane(mine,p){
   p.moves=firebaseArray(p.moves);const moves=p.moves;if(selectedMove>=moves.length)selectedMove=0;const move=moves[selectedMove],alive=mine.party.map((x,i)=>({x,i})).filter(o=>o.i!==mine.activeIndex&&!o.x.isFainted());
   if(move?.selfSwitch&&(selectedPivotIndex==null||!alive.some(o=>o.i===selectedPivotIndex)))selectedPivotIndex=alive[0]?.i??null;if(!move?.selfSwitch)selectedPivotIndex=null;
   const lock=p.choiceLockedMove,assault=heldItemId(p)==="assaultvest";
-  const moveHtml=moves.length?`<div class="movegrid">${moves.map((m,i)=>{const locked=!!lock&&CHOICE_ITEMS.has(heldItemId(p))&&m.id!==lock,blocked=assault&&m.category==="status",disabled=num(m.pp,0)<=0||locked||blocked,title=locked?`구애 아이템: ${displayMoveName(lock)||lock}만 사용 가능`:blocked?"돌격조끼: 변화기술 사용 불가":"";return`<button class="movebtn type-${m.type||"normal"} ${selectedMove===i?"selected":""}" data-move="${i}" ${disabled?"disabled":""} title="${esc(title)}"><span class="move-top"><strong>${esc(m.name||m.englishName||m.id||"기술")}</strong>${typePill(m.type||"normal")}</span><small>${m.category==="physical"?"물리":m.category==="special"?"특수":"변화"} · 위력 ${m.power||"—"} · 명중 ${m.accuracy>=999?"—":m.accuracy} · PP ${num(m.pp,0)}/${num(m.maxPp,0)}</small>${m.shortDesc?`<em>${esc(m.shortDesc)}</em>`:""}</button>`}).join("")}</div>`:`<div class="statusbox"><b>기술 데이터를 불러오지 못했습니다.</b><br><span class="muted">온라인 동기화 데이터를 다시 읽은 뒤에도 비어 있으면 새 배틀을 시작해 주세요.</span></div>`;
+  const moveHtml=moves.length?`<div class="movegrid">${moves.map((base,i)=>{const m=mine.pending==="z"&&zCrystalMatches(p,base)?convertZ(p,base):p.isDynamaxed||["dynamax","gmax"].includes(mine.pending)?convertMax(p,base,p.isGigantamaxed||mine.pending==="gmax"):base;const locked=!!lock&&CHOICE_ITEMS.has(heldItemId(p))&&m.id!==lock,blocked=assault&&m.category==="status",disabled=num(m.pp,0)<=0||locked||blocked,title=locked?`구애 아이템: ${displayMoveName(lock)||lock}만 사용 가능`:blocked?"돌격조끼: 변화기술 사용 불가":"";return`<button class="movebtn type-${m.type||"normal"} ${selectedMove===i?"selected":""}" data-move="${i}" ${disabled?"disabled":""} title="${esc(title)}"><span class="move-top"><strong>${esc(m.name||m.englishName||m.id||"기술")}</strong>${typePill(m.type||"normal")}</span><small>${m.category==="physical"?"물리":m.category==="special"?"특수":"변화"} · 위력 ${m.power||"—"} · 명중 ${m.accuracy>=999?"—":m.accuracy} · PP ${num(m.pp,0)}/${num(m.maxPp,0)}</small>${m.shortDesc?`<em>${esc(m.shortDesc)}</em>`:""}</button>`}).join("")}</div>`:`<div class="statusbox"><b>기술 데이터를 불러오지 못했습니다.</b><br><span class="muted">온라인 동기화 데이터를 다시 읽은 뒤에도 비어 있으면 새 배틀을 시작해 주세요.</span></div>`;
   const pivotHtml=move?.selfSwitch&&alive.length?`<div class="target-picker target-picker-cards" style="margin-top:12px"><b>${esc(move.name)} 후 교체할 포켓몬</b><div class="switch-grid" style="margin-top:8px">${alive.map(({x,i})=>`<button class="switch-card ${selectedPivotIndex===i?"selected":""}" data-pivot-choice="${i}"><img src="${spriteUrl(x,false)}" onerror="spriteImageError(this,'hide')"><span><b>${esc(x.nickname)}</b><small>HP ${x.currentHp}/${x.stats.hp}</small></span><span>교체</span></button>`).join("")}</div></div>`:"";
   qs("#actionPane").innerHTML=moveHtml+pivotHtml;
   qsa("[data-move]").forEach(b=>b.onclick=()=>{selectedMove=Number(b.dataset.move);selectedPivotIndex=null;startBgm();renderControls()});qsa("[data-pivot-choice]").forEach(b=>b.onclick=()=>{selectedPivotIndex=Number(b.dataset.pivotChoice);renderControls()});
@@ -2278,6 +2320,7 @@ qs("#resetBattle").onclick=()=>startLocal(demoTrainerData("demo"),demoTrainerDat
 qs("#musicPlay").onclick=userStartBgm;
 qs("#musicStop").onclick=()=>stopBgm(true);
 qs("#backLobby").onclick=()=>qs("#lobby").classList.remove("hidden");
+window.runBattleRegressionTests=function(){const results=[];const test=(name,fn)=>{try{if(!fn())throw Error("assertion failed");results.push({name,pass:true})}catch(e){results.push({name,pass:false,error:e.message})}};const p={item:"wateriumz",dexId:"froakie"},m={id:"bubble",name:"거품",type:"water",category:"special",power:40,secondary:{chance:10},multihit:[2,5]};test("Z 이름/위력/부가효과 제거",()=>{const z=convertZ(p,m);return z.name===Z_NAMES.water&&z.power===100&&!z.secondary&&!z.multihit});test("Z 변화기술 허용",()=>zCrystalMatches(p,{...m,category:"status"}));test("다이스트림",()=>{const z=convertMax(p,m);return z.name==="다이스트림"&&z.weather==="rain"&&!z.multihit});test("스킬링크",()=>randomHits(m,{ability:"skilllink"})===5);test("물 상성",()=>typeMultiplier("water",{types:["water"]})===.5);test("빈 숫자 기본값",()=>num("",31)===31);test("Z 위력 구간",()=>zPower(105)===180&&zPower(115)===185);if(dexStore.ready)test("개구마르 거품 습득",()=>checkMoveLegality("froakie","bubble").ok);console.table(results);return results;};
 window.addEventListener("load",async()=>{initSound();await Promise.all([loadDex(),loadSheets()]);initFirebase()});
 
 </script>
