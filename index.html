@@ -830,12 +830,12 @@ input,select,.btn{background:#0e1b2d;color:var(--text);border:1px solid var(--li
   filter:none !important;
 }
 </style>
-<script type="text/javascript" nonce="2e92767667684c6b8bc22b64119" src="//local.adguard.org?ts=1796033526455&amp;type=content-script&amp;dmn=chatgpt.com&amp;url=https%3A%2F%2Fchatgpt.com%2Fbackend-api%2Festuary%2Fcontent%3Fid%3Dfile_00000000a3648211b0fbce3140bd6910%26fn%3Dindex-v3.2.54.html%26cd%3Dattachment%26ts%3D498901%26p%3Dfs%26cid%3D1%26sig%3D44e9dc024844298b5d284bd691b6187384d02e9c503795b36bbef12ecbadafc8%26v%3D0&amp;app=msedge.exe&amp;css=2&amp;js=1&amp;rel=1&amp;rji=1&amp;sbe=1&amp;stealth=1&amp;st-dnt"></script><script type="text/javascript" nonce="2e92767667684c6b8bc22b64119" src="//local.adguard.org?ts=1796033526455&amp;name=AdGuard%20Extra&amp;name=AdGuard%20Popup%20Blocker&amp;type=user-script"></script></head>
+<script type="text/javascript" nonce="2e92767667684c6b8bc22b64119" src="//local.adguard.org?ts=1796033526455&amp;type=content-script&amp;dmn=chatgpt.com&amp;url=https%3A%2F%2Fchatgpt.com%2Fbackend-api%2Festuary%2Fcontent%3Fid%3Dfile_0000000053f08211be8e273493a35d46%26fn%3Dindex-v3.2.55.html%26cd%3Dattachment%26ts%3D498901%26p%3Dfs%26cid%3D1%26sig%3De4b183f463227f43af6f48b373c5b7ef679724bc825b8cf9677cfefb59fc6b57%26v%3D0&amp;app=msedge.exe&amp;css=2&amp;js=1&amp;rel=1&amp;rji=1&amp;sbe=1&amp;stealth=1&amp;st-dnt"></script><script type="text/javascript" nonce="2e92767667684c6b8bc22b64119" src="//local.adguard.org?ts=1796033526455&amp;name=AdGuard%20Extra&amp;name=AdGuard%20Popup%20Blocker&amp;type=user-script"></script></head>
 <body>
 <div class="shell">
   <header class="topbar">
     <div class="brand"><h1>Pokémon RP 배틀</h1><p>완전 한글 표시 / 교체·가방 / 지닌물건·기믹 검증 / 온라인 매치</p></div>
-    <div class="badges"><span class="badge" id="sheetBadge">시트: 연결 중</span><span class="badge" id="dexBadge">도감: 연결 중</span><span class="badge" id="firebaseBadge">온라인: 설정 확인</span><span class="badge">스프라이트: Showdown</span><span class="badge">V3.2.54 · 원시회귀 및 특수 날씨</span></div>
+    <div class="badges"><span class="badge" id="sheetBadge">시트: 연결 중</span><span class="badge" id="dexBadge">도감: 연결 중</span><span class="badge" id="firebaseBadge">온라인: 설정 확인</span><span class="badge">스프라이트: Showdown</span><span class="badge">V3.2.55 · 전투 로그 내보내기</span></div>
   </header>
 
   <section class="panel lobby" id="lobby">
@@ -883,7 +883,7 @@ input,select,.btn{background:#0e1b2d;color:var(--text);border:1px solid var(--li
       <div class="mini"><h3>내 엔트리</h3><div id="myTeam" class="teamlist"></div></div>
       <div class="mini"><h3>능력치</h3><div id="statBox" class="statline"></div></div>
       <div class="mini"><h3>기믹 장비</h3><div id="gearBox" class="gear-list"></div></div>
-      <div class="mini"><h3>전투 로그</h3><div id="battleLog" class="log"></div></div>
+      <div class="mini"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap"><h3 style="margin:0">전투 로그</h3><button type="button" class="btn" id="exportBattleLog" style="min-height:32px;padding:5px 9px;font-size:12px">로그 내보내기 (.txt)</button></div><div id="battleLog" class="log"></div></div>
       <button class="btn" id="backLobby">로비 표시</button>
     </aside>
   </section>
@@ -2439,6 +2439,24 @@ const tests54=window.runBattleRegressionTests;window.runBattleRegressionTests=fu
 
 window.addEventListener("load",async()=>{initSound();await Promise.all([loadDex(),loadSheets()]);initFirebase()});
 
+
+// V3.2.55 — export the complete synchronized battle history, not just the visible 50 entries.
+function buildBattleLogText(b, battleMode, exportedAt = new Date()) {
+  const lines = ['Pokémon RP 배틀 — 전투 로그', `대전: ${b.trainerA.name} vs ${b.trainerB.name}`, `모드: ${battleMode === "online" ? "온라인" : "로컬"}`, `상태: ${b.finished ? "종료" : "진행 중"}`, `내보낸 시각: ${exportedAt.toLocaleString("ko-KR")}`, '', '--- 전투 기록 (발생 순서) ---'];
+  for (const e of b.logs || []) lines.push(`[턴 ${e.turn ?? "?"}] ${String(e.text ?? "")}`);
+  return lines.join('\r\n') + '\r\n';
+}
+function exportBattleLog() {
+  if (!battle || !battle.logs?.length) { toast("내보낼 전투 로그가 없습니다."); return; }
+  const now = new Date();
+  const file = new Blob(['\uFEFF', buildBattleLogText(battle, mode, now)], {type:'text/plain;charset=utf-8'});
+  const url = URL.createObjectURL(file), link = document.createElement('a');
+  link.href = url;
+  link.download = `pokemon-battle-${now.toISOString().replace(/[:.]/g,'-')}.txt`;
+  document.body.appendChild(link);
+  try { link.click(); } finally { link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
+}
+qs('#exportBattleLog').addEventListener('click', exportBattleLog);
 </script>
 </body>
 </html>
